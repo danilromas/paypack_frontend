@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
-import { Bell, Mail, MessageCircle, Package, ShieldAlert } from "lucide-react"
+import { Bell, Handshake, Mail, MessageCircle, Package, ShieldAlert } from "lucide-react"
 import { DashboardHeader } from "@/components/dashboard/header"
 import { useAppStore } from "@/store/app-store"
 import { Badge } from "@/components/ui/badge"
@@ -26,6 +26,8 @@ import {
 import { Card } from "@/components/ui/card"
 import { cn, formatDealDateTime } from "@/lib/utils"
 import type { NotificationDTO, NotificationType } from "@/lib/notifications"
+import { isInSection } from "@/lib/notification-sections"
+import type { AppMode } from "@/types"
 
 function typeMeta(type: NotificationType) {
   switch (type) {
@@ -52,7 +54,14 @@ function readStatus(readAt: string | null) {
 }
 
 export default function NotificationsPage() {
-  const { notifications, refreshNotifications, markNotificationRead, markAllNotificationsRead } = useAppStore()
+  const { notifications, refreshNotifications, markNotificationRead, markAllNotificationsRead, mode } = useAppStore()
+  const [section, setSection] = useState<AppMode>(mode)
+
+  // "View all" from the bell passes the section it came from; otherwise follow the current section.
+  useEffect(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get("section")
+    setSection(fromUrl === "ship" || fromUrl === "deal" ? fromUrl : mode)
+  }, [mode])
   const [filter, setFilter] = useState<"all" | "unread" | "read">("all")
   const [type, setType] = useState<NotificationType | "all">("all")
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -71,9 +80,11 @@ export default function NotificationsPage() {
       const st = readStatus(n.readAt)
       const matchesFilter = filter === "all" ? true : filter === "unread" ? !st.isRead : st.isRead
       const matchesType = type === "all" ? true : n.type === type
-      return matchesFilter && matchesType
+      return matchesFilter && matchesType && isInSection(n, section)
     })
-  }, [notifications, filter, type])
+  }, [notifications, filter, type, section])
+
+  const unreadIn = (s: AppMode) => notifications.filter((n) => !n.readAt && isInSection(n, s)).length
 
   const openNotification = (id: string) => {
     markNotificationRead(id).catch(() => {})
@@ -89,18 +100,55 @@ export default function NotificationsPage() {
             <div>
               <h1 className="text-2xl font-bold sm:text-3xl">Notifications</h1>
               <p className="mt-2 text-sm text-muted-foreground">
-                Important updates about your deals, shipments, chats and wallet activity.
+                Deals and Shipments keep separate feeds — switch between them below.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="outline"
                 className="rounded-xl"
-                onClick={() => markAllNotificationsRead().catch(() => {})}
+                onClick={() =>
+                  markAllNotificationsRead(
+                    notifications.filter((n) => !n.readAt && isInSection(n, section)).map((n) => n.id),
+                  ).catch(() => {})
+                }
               >
-                Mark all as read
+                Mark all {section === "ship" ? "shipment" : "deal"} notifications read
               </Button>
             </div>
+          </div>
+
+          <div role="tablist" aria-label="Notification feed" className="flex gap-2">
+            {(
+              [
+                { id: "deal", label: "Deals", icon: Handshake, active: "bg-primary text-primary-foreground" },
+                { id: "ship", label: "Shipments", icon: Package, active: "bg-ship text-ship-foreground" },
+              ] as const
+            ).map((tab) => {
+              const unread = unreadIn(tab.id)
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={section === tab.id}
+                  onClick={() => {
+                    setSection(tab.id)
+                    setType("all")
+                  }}
+                  className={cn(
+                    "flex items-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-semibold transition-colors",
+                    section === tab.id ? tab.active : "border border-border bg-card text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <tab.icon className="h-4 w-4" />
+                  {tab.label}
+                  {unread > 0 ? (
+                    <span className="rounded-full bg-destructive px-1.5 text-[10px] text-destructive-foreground">{unread}</span>
+                  ) : null}
+                </button>
+              )
+            })}
           </div>
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -125,11 +173,19 @@ export default function NotificationsPage() {
                 className="rounded-2xl border border-border bg-card px-4 py-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
               >
                 <option value="all">All</option>
-                <option value="deal">Deal</option>
-                <option value="shipment">Shipment</option>
-                <option value="chat">Chat</option>
+                {section === "deal" ? (
+                  <>
+                    <option value="deal">Deal</option>
+                    <option value="chat">Chat</option>
+                    <option value="wallet">Wallet</option>
+                  </>
+                ) : (
+                  <>
+                    <option value="shipment">Shipment</option>
+                    <option value="wallet">Billing</option>
+                  </>
+                )}
                 <option value="security">Security</option>
-                <option value="wallet">Wallet</option>
               </select>
             </div>
           </div>

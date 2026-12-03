@@ -27,6 +27,8 @@ export interface DealCreatePayload {
   boxLengthCm?: number | null
   boxWidthCm?: number | null
   boxHeightCm?: number | null
+  /** False for services or in-person handovers: no delivery address, no carrier, no shipping cost. */
+  requiresShipping?: boolean
 }
 
 export interface DealEditPayload {
@@ -68,6 +70,39 @@ export type DealEventType =
   | "disputed"
   | "dispute_resolved"
   | "rated"
+  | "document_added"
+  | "document_removed"
+
+/** Deal documents: PDFs only, and small enough for one request on the hosting platform. */
+export const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024
+export const MAX_ATTACHMENTS_PER_DEAL = 10
+
+export interface DealAttachmentDTO {
+  id: string
+  fileName: string
+  sizeBytes: number
+  uploadedByUserId: string
+  uploadedByName: string | null
+  createdAt: string
+}
+
+/** Keeps a readable, header-safe PDF file name. */
+export function sanitizeAttachmentName(name: string): string {
+  const base = name
+    .replace(/[\/\\]/g, " ")
+    .replace(/[^\p{L}\p{N} ._()-]/gu, "")
+    .replace(/(^|\s)\.+(?=\s|$)/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120)
+  const withoutExt = base.replace(/\.pdf$/i, "").trim()
+  return `${withoutExt || "document"}.pdf`
+}
+
+/** A real PDF starts with "%PDF-"; the browser's content type alone can't be trusted. */
+export function looksLikePdf(bytes: Uint8Array): boolean {
+  return bytes.length > 5 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d
+}
 
 export interface DealEventDTO {
   id: string
@@ -142,18 +177,29 @@ export const DEAL_CARRIERS: { value: string; label: string; trackingUrl?: (n: st
  * hint on each deal card. `mine` is false when the viewer is waiting on the other side.
  */
 export function nextStepFor(
-  deal: Pick<Deal, "status" | "myRole" | "counterpartyJoined" | "shippedAt" | "deliveredAt" | "hasRated">,
+  deal: Pick<Deal, "status" | "myRole" | "counterpartyJoined" | "shippedAt" | "deliveredAt" | "hasRated"> & {
+    requiresShipping?: boolean
+  },
   now: Date = new Date(),
 ): { mine: boolean; label: string } | null {
   const buyer = deal.myRole === "buyer"
+  const shipping = deal.requiresShipping !== false
   switch (deal.status) {
     case "pending":
       if (!deal.counterpartyJoined) return { mine: false, label: "Waiting for the other side to join" }
       return buyer ? { mine: true, label: "Pay into escrow" } : { mine: false, label: "Waiting for payment" }
     case "escrow":
+      if (!shipping) {
+        return buyer
+          ? { mine: false, label: "Waiting for the seller to hand it over" }
+          : { mine: true, label: "Hand over / mark done" }
+      }
       return buyer ? { mine: false, label: "Waiting for the seller to ship" } : { mine: true, label: "Ship the item" }
     case "shipped": {
-      if (buyer) return { mine: true, label: deal.deliveredAt ? "Confirm receipt" : "Confirm when it arrives" }
+      if (buyer) {
+        if (!shipping) return { mine: true, label: "Confirm it's done" }
+        return { mine: true, label: deal.deliveredAt ? "Confirm receipt" : "Confirm when it arrives" }
+      }
       const releaseAt = releaseAvailableAt(deal.shippedAt)
       if (releaseAt && releaseAt.getTime() <= now.getTime()) return { mine: true, label: "Release the payment" }
       return { mine: false, label: "Waiting for the buyer to confirm" }
@@ -217,6 +263,7 @@ export function validateDealCreatePayload(payload: Partial<DealCreatePayload>): 
   if (payload.counterparty.length > 200) return "Invalid counterparty"
   if (payload.sourceUrl != null && !isSafeHttpUrl(payload.sourceUrl)) return "Invalid sourceUrl"
   if (payload.counterpartyAvatar != null && !isSafeHttpUrl(payload.counterpartyAvatar)) return "Invalid counterpartyAvatar"
+  if (payload.requiresShipping !== undefined && typeof payload.requiresShipping !== "boolean") return "Invalid requiresShipping"
   for (const dim of [payload.boxLengthCm, payload.boxWidthCm, payload.boxHeightCm]) {
     if (dim != null && !(typeof dim === "number" && Number.isFinite(dim) && dim > 0 && dim <= 500)) return "Invalid box size"
   }
@@ -250,6 +297,8 @@ export interface DealRowForViewer {
   boxLengthCm: string | number | null
   boxWidthCm: string | number | null
   boxHeightCm: string | number | null
+  requiresShipping: boolean
+  attachmentCount: string | number
   deliveryName: string | null
   deliveryPhone: string | null
   deliveryStreet: string | null
@@ -300,6 +349,8 @@ export function toDeal(row: DealRowForViewer): Deal {
     boxWidthCm: row.boxWidthCm != null ? Number(row.boxWidthCm) : undefined,
     boxHeightCm: row.boxHeightCm != null ? Number(row.boxHeightCm) : undefined,
     counterpartyUserId: row.counterpartyUserId ?? undefined,
+    requiresShipping: row.requiresShipping !== false,
+    attachmentCount: Number(row.attachmentCount ?? 0),
     delivery: row.deliveryStreet
       ? {
           name: row.deliveryName ?? "",

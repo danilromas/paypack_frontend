@@ -1,11 +1,15 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import {
   Ban,
   CheckCircle2,
   Clock,
   Copy,
+  Download,
+  FileText,
+  FileUp,
+  FileX,
   CreditCard,
   ExternalLink,
   Gavel,
@@ -16,6 +20,7 @@ import {
   Pencil,
   PlusCircle,
   Star,
+  Trash2,
   Truck,
   UserPlus,
   type LucideIcon,
@@ -24,8 +29,11 @@ import { cn, formatDealDateTime, formatDealRelativeTime } from "@/lib/utils"
 import { DESTINATION_COUNTRIES } from "@/lib/shipments"
 import {
   BUYER_PROTECTION_DAYS,
+  MAX_ATTACHMENT_BYTES,
+  MAX_ATTACHMENTS_PER_DEAL,
   releaseAvailableAt,
   trackingUrlFor,
+  type DealAttachmentDTO,
   type DealEventDTO,
   type DealEventType,
   type DeliveryAddress,
@@ -179,11 +187,19 @@ export function ShippingStatusCard({ deal }: { deal: Deal }) {
         </div>
         <div className="min-w-0 flex-1">
           <div className="text-sm font-semibold text-foreground">
-            {deal.deliveredAt ? "Delivered" : deal.status === "shipped" ? "On the way" : "Shipping"}
+            {!deal.requiresShipping
+              ? "Handed over"
+              : deal.deliveredAt
+                ? "Delivered"
+                : deal.status === "shipped"
+                  ? "On the way"
+                  : "Shipping"}
           </div>
           <p className="truncate text-xs text-muted-foreground">
-            {[deal.carrier, deal.trackingNumber].filter(Boolean).join(" · ") || "No tracking number"}
-            {deal.shippedAt ? ` · sent ${formatDealRelativeTime(deal.shippedAt)}` : ""}
+            {!deal.requiresShipping
+              ? "No shipping — the seller marked it handed over / done"
+              : [deal.carrier, deal.trackingNumber].filter(Boolean).join(" · ") || "No tracking number"}
+            {deal.shippedAt ? ` · ${formatDealRelativeTime(deal.shippedAt)}` : ""}
           </p>
         </div>
         {url ? (
@@ -203,7 +219,7 @@ export function ShippingStatusCard({ deal }: { deal: Deal }) {
           <span>
             {daysLeft > 0
               ? deal.myRole === "buyer"
-                ? `Buyer protection: ${daysLeft} day${daysLeft === 1 ? "" : "s"} left to confirm receipt or open a dispute. After that the seller can release the payment.`
+                ? `Buyer protection: ${daysLeft} day${daysLeft === 1 ? "" : "s"} left to confirm ${deal.requiresShipping ? "receipt" : "it's done"} or open a dispute. After that the seller can release the payment.`
                 : `Buyer protection: ${daysLeft} day${daysLeft === 1 ? "" : "s"} left. If the buyer doesn't confirm or dispute by then, you can release the payment yourself.`
               : `The ${BUYER_PROTECTION_DAYS}-day buyer protection has ended.`}
           </span>
@@ -227,6 +243,8 @@ const EVENT_META: Record<DealEventType, { icon: LucideIcon; label: string; tone:
   disputed: { icon: Gavel, label: "Dispute opened", tone: "text-destructive bg-destructive/10" },
   dispute_resolved: { icon: Gavel, label: "Dispute resolved", tone: "text-primary bg-primary/10" },
   rated: { icon: Star, label: "Rated", tone: "text-warning bg-warning/10" },
+  document_added: { icon: FileText, label: "Document added", tone: "text-primary bg-primary/10" },
+  document_removed: { icon: FileX, label: "Document removed", tone: "text-muted-foreground bg-secondary" },
 }
 
 /** Everything that happened on the deal, newest first. Reloads whenever the deal changes. */
@@ -288,6 +306,171 @@ export function DealTimeline({ deal, viewerId }: { deal: Deal; viewerId: string 
           {expanded ? "Show less" : `Show all ${ordered.length} events`}
         </button>
       ) : null}
+    </div>
+  )
+}
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`
+  return `${(n / 1024 / 1024).toFixed(1)} MB`
+}
+
+/** PDFs attached to the deal (a service contract, an invoice…). Both participants can add and read them. */
+export function DealDocuments({ deal, viewerId }: { deal: Deal; viewerId: string | null }) {
+  const [docs, setDocs] = useState<DealAttachmentDTO[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    fetch(`/api/deals/${deal.id}/attachments/`, { cache: "no-store" })
+      .then((res) => (res.ok ? (res.json() as Promise<DealAttachmentDTO[]>) : []))
+      .then((data) => {
+        if (!cancelled) setDocs(data)
+      })
+      .catch(() => {
+        if (!cancelled) setDocs([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [deal.id])
+
+  const canAdd = deal.status !== "cancelled" && (docs?.length ?? 0) < MAX_ATTACHMENTS_PER_DEAL
+  const canRemove = deal.status !== "completed" && deal.status !== "disputed"
+
+  async function upload(file: File) {
+    setError(null)
+    if (file.type && file.type !== "application/pdf") {
+      setError("Only PDF files can be attached")
+      return
+    }
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      setError(`The PDF is too large — up to ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB`)
+      return
+    }
+    setBusy(true)
+    try {
+      const form = new FormData()
+      form.append("file", file)
+      const res = await fetch(`/api/deals/${deal.id}/attachments/`, { method: "POST", body: form })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) throw new Error((data as { error?: string } | null)?.error ?? "Upload failed")
+      setDocs((prev) => [...(prev ?? []), data as DealAttachmentDTO])
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Upload failed")
+    } finally {
+      setBusy(false)
+      if (inputRef.current) inputRef.current.value = ""
+    }
+  }
+
+  async function remove(doc: DealAttachmentDTO) {
+    if (!window.confirm(`Remove ${doc.fileName}?`)) return
+    setError(null)
+    setBusy(true)
+    try {
+      const res = await fetch(`/api/deals/${deal.id}/attachments/${doc.id}/`, { method: "DELETE" })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) throw new Error((data as { error?: string } | null)?.error ?? "Couldn't remove the document")
+      setDocs((prev) => (prev ?? []).filter((d) => d.id !== doc.id))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't remove the document")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-6 rounded-2xl border border-border bg-card/60 p-4">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <FileText className="h-4 w-4 text-primary" />
+        <span className="text-sm font-semibold text-foreground">Documents</span>
+        {docs && docs.length > 0 ? <span className="text-xs text-muted-foreground">({docs.length})</span> : null}
+        {canAdd ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => inputRef.current?.click()}
+            className="ml-auto flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-primary hover:bg-primary/5 disabled:opacity-50"
+          >
+            <FileUp className="h-3.5 w-3.5" />
+            {busy ? "Uploading…" : "Upload PDF"}
+          </button>
+        ) : null}
+        <input
+          ref={inputRef}
+          type="file"
+          accept="application/pdf,.pdf"
+          className="hidden"
+          aria-label="Upload a PDF document"
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            if (file) void upload(file)
+          }}
+        />
+      </div>
+
+      {docs === null ? (
+        <p className="text-xs text-muted-foreground">Loading…</p>
+      ) : docs.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          No documents yet. Attach a PDF — for example a service contract or an invoice — so both sides have it.
+        </p>
+      ) : (
+        <ul className="space-y-2">
+          {docs.map((doc) => {
+            const href = `/api/deals/${deal.id}/attachments/${doc.id}/`
+            const mine = doc.uploadedByUserId === viewerId
+            return (
+              <li key={doc.id} className="flex items-center gap-3 rounded-xl bg-secondary/50 px-3 py-2">
+                <FileText className="h-4 w-4 shrink-0 text-destructive" />
+                <div className="min-w-0 flex-1">
+                  <a
+                    href={href}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="block truncate text-sm font-medium text-foreground hover:underline"
+                  >
+                    {doc.fileName}
+                  </a>
+                  <div className="text-[11px] text-muted-foreground">
+                    {formatBytes(doc.sizeBytes)} · {mine ? "You" : (doc.uploadedByName ?? "Counterparty")} ·{" "}
+                    <span title={formatDealDateTime(doc.createdAt)}>{formatDealRelativeTime(doc.createdAt)}</span>
+                  </div>
+                </div>
+                <a
+                  href={`${href}?download=1`}
+                  className="rounded-lg p-1.5 text-muted-foreground hover:bg-background hover:text-foreground"
+                  aria-label={`Download ${doc.fileName}`}
+                  title="Download"
+                >
+                  <Download className="h-4 w-4" />
+                </a>
+                {mine && canRemove ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void remove(doc)}
+                    className="rounded-lg p-1.5 text-muted-foreground hover:bg-background hover:text-destructive disabled:opacity-50"
+                    aria-label={`Remove ${doc.fileName}`}
+                    title="Remove"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                ) : null}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {error ? <p className="mt-2 text-xs text-destructive">{error}</p> : null}
+      <p className="mt-2 text-[11px] text-muted-foreground">
+        PDF only, up to {MAX_ATTACHMENT_BYTES / 1024 / 1024} MB each, {MAX_ATTACHMENTS_PER_DEAL} per deal. Only you and the other
+        side can open them.
+      </p>
     </div>
   )
 }

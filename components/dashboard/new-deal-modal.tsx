@@ -73,6 +73,8 @@ export function NewDealModal({
   const [boxLengthCm, setBoxLengthCm] = useState(0)
   const [boxWidthCm, setBoxWidthCm] = useState(0)
   const [boxHeightCm, setBoxHeightCm] = useState(0)
+  // Off for services or in-person handovers: no box, no shipping cost, no delivery address.
+  const [requiresShipping, setRequiresShipping] = useState(true)
   const [currency, setCurrency] = useState("EUR")
   const [sellerName, setSellerName] = useState("")
   const [previewLoading, setPreviewLoading] = useState(false)
@@ -91,8 +93,8 @@ export function NewDealModal({
   const phases = useMemo(() => getPhases(role), [role])
   const currentPhase: WizardPhase = phases[step - 1] ?? "role"
 
-  const hasBoxSize = boxLengthCm > 0 || boxWidthCm > 0 || boxHeightCm > 0
-  const hasFullBoxSize = boxLengthCm > 0 && boxWidthCm > 0 && boxHeightCm > 0
+  const hasBoxSize = requiresShipping && (boxLengthCm > 0 || boxWidthCm > 0 || boxHeightCm > 0)
+  const hasFullBoxSize = requiresShipping && boxLengthCm > 0 && boxWidthCm > 0 && boxHeightCm > 0
   // Shipping is estimated from the box's volumetric weight instead of being typed in by hand.
   const shippingEstimate = hasFullBoxSize
     ? estimateShippingCost(
@@ -286,9 +288,10 @@ export function NewDealModal({
         role === "buyer" ? sellerName.trim() || "Awaiting counterparty" : "Awaiting counterparty",
       sourceUrl: trimmedLink || null,
       sourcePlatform: detectMarketplacePlatform(trimmedLink),
-      boxLengthCm: boxLengthCm > 0 ? boxLengthCm : null,
-      boxWidthCm: boxWidthCm > 0 ? boxWidthCm : null,
-      boxHeightCm: boxHeightCm > 0 ? boxHeightCm : null,
+      boxLengthCm: hasBoxSize && boxLengthCm > 0 ? boxLengthCm : null,
+      boxWidthCm: hasBoxSize && boxWidthCm > 0 ? boxWidthCm : null,
+      boxHeightCm: hasBoxSize && boxHeightCm > 0 ? boxHeightCm : null,
+      requiresShipping,
     }
     setSubmitting(true)
     setSubmitError(null)
@@ -699,6 +702,34 @@ export function NewDealModal({
                 </div>
 
                 <div>
+                  <label className="mb-1 block text-xs text-muted-foreground">Delivery</label>
+                  <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Delivery">
+                    {[
+                      { value: true, label: "Ship it", hint: "Parcel to the buyer's address" },
+                      { value: false, label: "No shipping", hint: "Service or in-person handover" },
+                    ].map((opt) => (
+                      <button
+                        key={String(opt.value)}
+                        type="button"
+                        role="radio"
+                        aria-checked={requiresShipping === opt.value}
+                        onClick={() => setRequiresShipping(opt.value)}
+                        className={cn(
+                          "rounded-lg border-2 px-3 py-2 text-left transition-all",
+                          requiresShipping === opt.value
+                            ? "border-primary bg-primary/5"
+                            : "border-border bg-secondary hover:border-primary/40",
+                        )}
+                      >
+                        <span className="block text-sm font-semibold text-foreground">{opt.label}</span>
+                        <span className="block text-[11px] text-muted-foreground">{opt.hint}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {requiresShipping ? (
+                <div>
                   <label className="mb-1 block text-xs text-muted-foreground">Box size (cm, optional)</label>
                   <div className="grid grid-cols-3 gap-2">
                     <input
@@ -735,6 +766,7 @@ export function NewDealModal({
                       : "Enter length, width and height to estimate shipping."}
                   </p>
                 </div>
+                ) : null}
               </div>
             </div>
 
@@ -783,9 +815,13 @@ export function NewDealModal({
                 </div>
               )}
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Shipping (est.):</span>
+                <span className="text-muted-foreground">{requiresShipping ? "Shipping (est.):" : "Shipping:"}</span>
                 <span className="font-medium text-foreground">
-                  {hasFullBoxSize ? `${shippingEstimate.toFixed(2)} ${currency}` : "Add box size"}
+                  {!requiresShipping
+                    ? "No shipping"
+                    : hasFullBoxSize
+                      ? `${shippingEstimate.toFixed(2)} ${currency}`
+                      : "Add box size"}
                 </span>
               </div>
               <div className="flex justify-between text-sm">

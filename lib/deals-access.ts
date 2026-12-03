@@ -86,6 +86,8 @@ const DEAL_FOR_VIEWER_SELECT = sql`
     d.payment_method AS "paymentMethod", d.payment_crypto_coin AS "paymentCryptoCoin",
     d.carrier, d.tracking_number AS "trackingNumber",
     d.box_length_cm AS "boxLengthCm", d.box_width_cm AS "boxWidthCm", d.box_height_cm AS "boxHeightCm",
+    d.requires_shipping AS "requiresShipping",
+    (SELECT count(*) FROM deal_attachments da WHERE da.deal_id = d.id) AS "attachmentCount",
     d.delivery_name AS "deliveryName", d.delivery_phone AS "deliveryPhone", d.delivery_street AS "deliveryStreet",
     d.delivery_city AS "deliveryCity", d.delivery_postcode AS "deliveryPostcode",
     d.delivery_country AS "deliveryCountry", d.delivery_note AS "deliveryNote",

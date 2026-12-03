@@ -28,6 +28,10 @@ export interface Deal {
   boxWidthCm?: number
   boxHeightCm?: number
   counterpartyUserId?: string
+  /** False for services and in-person handovers — no address, carrier or shipping cost. */
+  requiresShipping: boolean
+  /** How many documents (PDFs) are attached to the deal. */
+  attachmentCount: number
   /** Where the seller ships to — set by the buyer when paying into escrow. */
   delivery?: {
     name: string

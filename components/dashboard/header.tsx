@@ -2,6 +2,7 @@
 
 import { Bell, Compass, LogOut, Menu } from "lucide-react"
 import { useAppStore } from "@/store/app-store"
+import { isInSection } from "@/lib/notification-sections"
 import { usePathname, useRouter } from "next/navigation"
 import {
   Dialog,
@@ -48,8 +49,10 @@ export function DashboardHeader() {
   const isShipSection = pathname.startsWith("/dashboard/shipments")
   const { user, mode: storedMode, notifications, markNotificationRead, setTourPendingStart } = useAppStore()
   const mode = sectionForPath(pathname) ?? storedMode
-  const unreadNotifications = notifications.filter((n) => !n.readAt).length
-  const recentNotifications = notifications.slice(0, 5)
+  // Deal and Shipment keep separate feeds: the bell shows the section you're in.
+  const sectionNotifications = notifications.filter((n) => isInSection(n, mode))
+  const unreadNotifications = sectionNotifications.filter((n) => !n.readAt).length
+  const recentNotifications = sectionNotifications.slice(0, 5)
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => {})
@@ -180,13 +183,15 @@ export function DashboardHeader() {
           <DialogContent className="max-h-[90vh] w-[calc(100vw-2rem)] max-w-md overflow-y-auto">
             <DialogHeader className="space-y-1">
               <DialogTitle className="flex items-center justify-between pr-6 text-base">
-                <span>Notifications</span>
+                <span>{mode === "ship" ? "Shipment notifications" : "Deal notifications"}</span>
                 <Badge variant="secondary" className="px-2 py-0.5 text-[10px]">
                   {unreadNotifications} unread
                 </Badge>
               </DialogTitle>
               <DialogDescription className="text-xs">
-                Latest activity across your deals and shipments.
+                {mode === "ship"
+                  ? "Latest updates about your parcels and label invoices."
+                  : "Latest activity on your deals, chats and wallet."}
               </DialogDescription>
             </DialogHeader>
             <Separator className="my-2" />
@@ -223,7 +228,7 @@ export function DashboardHeader() {
                 </div>
               )}
               <Link
-                href="/dashboard/notifications/"
+                href={`/dashboard/notifications/?section=${mode}`}
                 className="mt-2 block text-center text-xs font-medium text-primary hover:underline"
               >
                 View all

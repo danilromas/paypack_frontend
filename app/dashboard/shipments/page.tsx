@@ -466,7 +466,12 @@ function ShipmentsPageContent() {
                           </div>
                           <p className="truncate text-sm text-muted-foreground">
                             To {s.receiverName} · {getServiceTier(s.serviceTier)?.label ?? s.serviceTier}
-                            {s.carrierName ? ` · ${s.carrierName}` : ""}
+                            {s.carrierName ? (
+                              <>
+                                {" · "}
+                                <span className="font-bold text-foreground">{s.carrierName}</span>
+                              </>
+                            ) : null}
                           </p>
                           <p className="truncate text-xs text-muted-foreground">
                             {formatDealRelativeTime(s.createdAt)} · <span className="font-mono">{s.trackingNumber}</span>

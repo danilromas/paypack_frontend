@@ -11,6 +11,7 @@ import {
   uniqueIndex,
   jsonb,
   date,
+  customType,
 } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 
@@ -93,6 +94,8 @@ export const deals = pgTable("deals", {
   boxLengthCm: numeric("box_length_cm", { precision: 8, scale: 2 }),
   boxWidthCm: numeric("box_width_cm", { precision: 8, scale: 2 }),
   boxHeightCm: numeric("box_height_cm", { precision: 8, scale: 2 }),
+  // False for services and in-person handovers: no address, no carrier, the seller marks it handed over.
+  requiresShipping: boolean("requires_shipping").notNull().default(true),
   // Where the seller sends the item — filled in by the buyer when paying into escrow.
   deliveryName: text("delivery_name"),
   deliveryPhone: text("delivery_phone"),
@@ -128,6 +131,26 @@ export const dealEvents = pgTable("deal_events", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index("deal_events_deal_id_idx").on(table.dealId, table.createdAt),
+])
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType() {
+    return "bytea"
+  },
+})
+
+/** Documents either side attaches to a deal (a contract, an invoice…). PDFs only, kept small. */
+export const dealAttachments = pgTable("deal_attachments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  dealId: uuid("deal_id").notNull().references(() => deals.id, { onDelete: "cascade" }),
+  uploadedByUserId: uuid("uploaded_by_user_id").notNull().references(() => users.id),
+  fileName: text("file_name").notNull(),
+  contentType: text("content_type").notNull().default("application/pdf"),
+  sizeBytes: integer("size_bytes").notNull(),
+  data: bytea("data").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("deal_attachments_deal_id_idx").on(table.dealId, table.createdAt),
 ])
 
 export const walletTransactions = pgTable("wallet_transactions", {

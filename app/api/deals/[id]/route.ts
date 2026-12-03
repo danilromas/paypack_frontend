@@ -78,7 +78,8 @@ export async function PUT(
         description: payload.description,
         imageUrl: payload.imageUrl ?? null,
         price: (Math.round(payload.price * 100) / 100).toFixed(2),
-        shippingPrice: (Math.round(payload.shippingPrice * 100) / 100).toFixed(2),
+        // Deals without shipping keep a zero shipping cost whatever the form sends.
+        shippingPrice: sql`CASE WHEN ${deals.requiresShipping} THEN ${(Math.round(payload.shippingPrice * 100) / 100).toFixed(2)}::numeric ELSE 0 END`,
         currency: payload.currency,
         updatedAt: new Date(),
       })

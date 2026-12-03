@@ -28,6 +28,7 @@ import {
 import { DEAL_CARRIERS, releaseAvailableAt, validateDeliveryAddress, type DeliveryAddress } from "@/lib/deals"
 import { writeShipmentDraft, readShipmentDraft } from "@/components/dashboard/shipment-draft"
 import {
+  DealDocuments,
   DealTimeline,
   DeliveryAddressForm,
   DeliveryCard,
@@ -38,6 +39,8 @@ import {
 } from "@/components/dashboard/deal-lifecycle"
 
 const progressSteps = ["Created", "Paid", "Shipped", "Delivered", "Completed"]
+/** A deal without shipping skips the parcel: handing over (or finishing the service) is one step. */
+const handoverSteps = ["Created", "Paid", "Handed over", "Completed"]
 
 function progressIndex(deal: { status: string; deliveredAt?: string; shippedAt?: string; paidAt?: string }): number {
   switch (deal.status) {
@@ -180,7 +183,7 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
   async function handleConfirmPay() {
     if (!deal) return
     const trimmed = Object.fromEntries(Object.entries(delivery).map(([k, v]) => [k, v.trim()])) as unknown as DeliveryAddress
-    const addressProblem = validateDeliveryAddress(trimmed)
+    const addressProblem = deal.requiresShipping ? validateDeliveryAddress(trimmed) : null
     if (addressProblem) {
       setActionError(addressProblem)
       return
@@ -190,10 +193,10 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
       expectedAmount: Math.round((deal.price + deal.shippingPrice) * 100) / 100,
       paymentMethod,
       paymentCryptoCoin: paymentMethod === "crypto" ? cryptoCoin : undefined,
-      delivery: trimmed,
+      delivery: deal.requiresShipping ? trimmed : undefined,
     })
     if (ok) {
-      writeLastDelivery(viewerId, trimmed)
+      if (deal.requiresShipping) writeLastDelivery(viewerId, trimmed)
       setPayDialogOpen(false)
     }
   }
@@ -367,7 +370,12 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
     )
   }
 
-  const activeStep = progressIndex(deal)
+  const steps = deal.requiresShipping ? progressSteps : handoverSteps
+  // Without shipping, "Handed over" covers both the shipped and delivered steps.
+  const activeStep = deal.requiresShipping ? progressIndex(deal) : Math.min(progressIndex(deal), 2) + (deal.status === "completed" ? 1 : 0)
+  const stepDates = deal.requiresShipping
+    ? [deal.createdAt, deal.paidAt, deal.shippedAt, deal.deliveredAt, deal.completedAt]
+    : [deal.createdAt, deal.paidAt, deal.shippedAt, deal.completedAt]
   const total = Math.round((deal.price + deal.shippingPrice) * 100) / 100
   const available = wallet?.available ?? null
   const shortfall = available !== null ? Math.max(0, Math.ceil((total - available) * 100) / 100) : 0
@@ -384,10 +392,16 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
       hint: "Choose how you pay — funds are held in escrow until you confirm receipt.",
     }
   } else if (deal.status === "escrow" && deal.myRole === "seller") {
-    primaryAction = { label: "Mark as Shipped", action: "ship", hint: "Let the buyer know their item is on its way." }
+    primaryAction = deal.requiresShipping
+      ? { label: "Mark as Shipped", action: "ship", hint: "Let the buyer know their item is on its way." }
+      : {
+          label: "Mark as handed over / done",
+          action: "ship",
+          hint: "No shipping on this deal — confirm once the item is handed over or the service is delivered.",
+        }
   } else if (deal.status === "shipped" && deal.myRole === "buyer") {
     primaryAction = {
-      label: "Item received — release payment",
+      label: deal.requiresShipping ? "Item received — release payment" : "It's done — release payment",
       action: "confirm-receipt",
       hint: "This releases the funds to the seller — only confirm once you've checked the item. Something wrong? Open a dispute instead.",
     }
@@ -407,9 +421,13 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
       : deal.status === "pending" && deal.myRole === "buyer" && !deal.counterpartyJoined
         ? `Waiting for ${counterpartyLabel} to join PayPack before you can pay into escrow.`
         : deal.status === "escrow" && deal.myRole === "buyer"
-        ? "Waiting for the seller to ship."
+        ? deal.requiresShipping
+          ? "Waiting for the seller to ship."
+          : "Waiting for the seller to hand it over or finish the service."
         : deal.status === "shipped" && deal.myRole === "seller"
-          ? "Waiting for the buyer to confirm receipt."
+          ? deal.requiresShipping
+            ? "Waiting for the buyer to confirm receipt."
+            : "Waiting for the buyer to confirm it's done."
           : deal.status === "disputed"
             ? "A dispute is open — PayPack support is reviewing it. Follow it in Support."
             : deal.status === "completed"
@@ -500,7 +518,7 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
 
         {/* Progress Steps */}
         <div className="mb-6 flex justify-between gap-1 md:mb-8">
-          {progressSteps.map((step, i) => (
+          {steps.map((step, i) => (
             <div key={step} className="flex flex-1 flex-col items-center gap-2">
               <div className="relative flex items-center">
                 {i > 0 && (
@@ -526,7 +544,7 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
               <span className="text-center text-[9px] text-muted-foreground sm:text-[10px]">
                 {step}
                 {(() => {
-                  const at = [deal.createdAt, deal.paidAt, deal.shippedAt, deal.deliveredAt, deal.completedAt][i]
+                  const at = stepDates[i]
                   return at && i <= activeStep ? (
                     <span className="block text-[9px] text-muted-foreground/70">
                       {new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
@@ -563,6 +581,12 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
         <ShippingStatusCard deal={deal} />
 
         {/* Delivery address — the buyer gives it when paying; the seller ships to it */}
+        {deal.requiresShipping ? null : (
+          <div className="mb-6 flex items-center gap-3 rounded-2xl border border-dashed border-border bg-secondary/40 px-4 py-3 text-xs text-muted-foreground">
+            <PackageCheck className="h-4 w-4 shrink-0 text-primary" />
+            No shipping on this deal — a service or an in-person handover. The seller marks it done, then the buyer confirms.
+          </div>
+        )}
         <DeliveryCard
           deal={deal}
           onEdit={deal.myRole === "buyer" && deal.status === "escrow" ? openAddressDialog : undefined}
@@ -612,7 +636,7 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
         ) : null}
 
         {/* Primary action — one clear next step, or a status message when it's the other side's turn */}
-        {primaryAction?.action === "ship" ? (
+        {primaryAction?.action === "ship" && deal.requiresShipping ? (
           <div className="mb-3 space-y-2">
             <Dialog open={shipDialogOpen} onOpenChange={setShipDialogOpen}>
               <DialogTrigger asChild>
@@ -689,13 +713,16 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
                 <DialogHeader className="space-y-1">
                   <DialogTitle className="text-base">Pay into escrow</DialogTitle>
                   <DialogDescription className="text-xs">
-                    {deal.price + deal.shippingPrice} {deal.currency} is held safely until you confirm the item arrived.
+                    {deal.price + deal.shippingPrice} {deal.currency} is held safely until you confirm{" "}
+                    {deal.requiresShipping ? "the item arrived" : "it's handed over or done"}.
                   </DialogDescription>
                 </DialogHeader>
-                <div className="mt-2">
-                  <label className="mb-2 block text-xs font-medium text-muted-foreground">Where should the seller ship it?</label>
-                  <DeliveryAddressForm value={delivery} onChange={setDelivery} />
-                </div>
+                {deal.requiresShipping ? (
+                  <div className="mt-2">
+                    <label className="mb-2 block text-xs font-medium text-muted-foreground">Where should the seller ship it?</label>
+                    <DeliveryAddressForm value={delivery} onChange={setDelivery} />
+                  </div>
+                ) : null}
                 <div className="mt-2">
                   <label className="mb-2 block text-xs font-medium text-muted-foreground">How will you pay?</label>
                   <div className="grid grid-cols-3 gap-2">
@@ -796,7 +823,7 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
           <p className="mb-3 text-center text-xs text-destructive">{actionError}</p>
         ) : null}
 
-        {deal.status === "shipped" && !deal.deliveredAt && deal.myRole === "seller" ? (
+        {deal.status === "shipped" && !deal.deliveredAt && deal.myRole === "seller" && deal.requiresShipping ? (
           <Button
             variant="outline"
             className="mb-3 w-full rounded-xl border-ship/40 text-ship hover:bg-ship/10 hover:text-ship"
@@ -988,7 +1015,11 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
                   <div className="space-y-1 rounded-lg bg-secondary px-3 py-2">
                     <div className="text-muted-foreground">Shipping</div>
                     <div className="text-sm font-semibold text-foreground">
-                      {deal.shippingPrice > 0 ? `${deal.shippingPrice} ${deal.currency}` : "—"}
+                      {!deal.requiresShipping
+                        ? "No shipping"
+                        : deal.shippingPrice > 0
+                          ? `${deal.shippingPrice} ${deal.currency}`
+                          : "—"}
                     </div>
                   </div>
                   <div className="space-y-1 rounded-lg bg-secondary px-3 py-2">
@@ -1020,6 +1051,7 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
           </Dialog>
         </div>
 
+        <DealDocuments key={deal.id} deal={deal} viewerId={viewerId} />
         <DealTimeline deal={deal} viewerId={viewerId} />
       </div>
 

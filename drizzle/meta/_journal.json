@@ -148,6 +148,13 @@
       "when": 1795869287315,
       "tag": "0020_deal_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796298370192,
+      "tag": "0021_deal_attachments",
+      "breakpoints": true
     }
   ]
 }
