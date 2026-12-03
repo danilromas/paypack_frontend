@@ -30,6 +30,7 @@ function normalizePayload(body: Record<string, unknown>): DealCreatePayload {
     boxLengthCm: typeof body.boxLengthCm === "number" ? body.boxLengthCm : null,
     boxWidthCm: typeof body.boxWidthCm === "number" ? body.boxWidthCm : null,
     boxHeightCm: typeof body.boxHeightCm === "number" ? body.boxHeightCm : null,
+    requiresShipping: body.requiresShipping === undefined ? true : (body.requiresShipping as boolean),
   }
 }
 
@@ -66,6 +67,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: validationError }, { status: 400 })
     }
 
+    // A deal without shipping (a service, an in-person handover) carries no shipping cost or box.
+    const requiresShipping = payload.requiresShipping !== false
+    if (!requiresShipping) {
+      payload.shippingPrice = 0
+      payload.boxLengthCm = payload.boxWidthCm = payload.boxHeightCm = null
+    }
+
     const dealId = await db.transaction(async (tx) => {
       const inserted = await tx
         .insert(deals)
@@ -89,6 +97,7 @@ export async function POST(req: Request) {
           boxLengthCm: payload.boxLengthCm != null ? String(payload.boxLengthCm) : null,
           boxWidthCm: payload.boxWidthCm != null ? String(payload.boxWidthCm) : null,
           boxHeightCm: payload.boxHeightCm != null ? String(payload.boxHeightCm) : null,
+          requiresShipping,
         })
         .returning({ id: deals.id })
 
@@ -98,7 +107,7 @@ export async function POST(req: Request) {
         dealId: deal.id,
         actorUserId: user.id,
         type: "created",
-        message: `Created as the ${payload.role}`,
+        message: `Created as the ${payload.role}${requiresShipping ? "" : " · no shipping"}`,
       })
       return deal.id
     })

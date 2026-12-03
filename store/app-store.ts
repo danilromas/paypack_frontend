@@ -34,7 +34,8 @@ interface AppState {
   notifications: NotificationDTO[]
   refreshNotifications: () => Promise<void>
   markNotificationRead: (id: string) => Promise<void>
-  markAllNotificationsRead: () => Promise<void>
+  /** Marks every unread notification read, or only the given ones (one section's feed). */
+  markAllNotificationsRead: (ids?: string[]) => Promise<void>
   newDealModalOpen: boolean
   setNewDealModalOpen: (open: boolean) => void
   newDealStep: number
@@ -100,11 +101,18 @@ export const useAppStore = create<AppState>((set) => ({
       }))
     }
   },
-  markAllNotificationsRead: async () => {
-    const res = await fetch("/api/notifications/read-all", { method: "POST" })
+  markAllNotificationsRead: async (ids) => {
+    const res = await fetch("/api/notifications/read-all/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(ids ? { ids } : {}),
+    })
     if (res.ok) {
+      const only = ids ? new Set(ids) : null
       set((state) => ({
-        notifications: state.notifications.map((n) => (n.readAt ? n : { ...n, readAt: new Date().toISOString() })),
+        notifications: state.notifications.map((n) =>
+          n.readAt || (only && !only.has(n.id)) ? n : { ...n, readAt: new Date().toISOString() },
+        ),
       }))
     }
   },

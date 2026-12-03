@@ -1240,8 +1240,12 @@ export function NewShipmentWizard({
                         )}
                       </div>
                       <div className="text-xs text-muted-foreground">
+                        {/* The carrier is what people compare first, so it stands out from the details. */}
+                        {quote.carrierName ? (
+                          <span className="text-sm font-bold text-foreground">{quote.carrierName}</span>
+                        ) : null}
+                        {quote.carrierName ? " · " : null}
                         {[
-                          quote.carrierName,
                           formatEta(quote.estimatedDelivery),
                           toPoint ? "receiver collects from a locker or pickup point" : null,
                           quote.dropOff ? "you drop it off" : null,

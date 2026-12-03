@@ -44,7 +44,7 @@ export async function PUT(req: Request, context: { params: Promise<{ id: string 
           deliveryNote: delivery.note || null,
           updatedAt: new Date(),
         })
-        .where(and(eq(deals.id, id), eq(deals.status, "escrow")))
+        .where(and(eq(deals.id, id), eq(deals.status, "escrow"), eq(deals.requiresShipping, true)))
         .returning()
       const deal = rows[0]
       if (!deal) return null

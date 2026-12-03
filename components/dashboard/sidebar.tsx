@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/store/app-store";
+import { isInSection } from "@/lib/notification-sections";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { RatingStars } from "@/components/dashboard/rating-stars";
 import {
@@ -51,7 +52,7 @@ export function DashboardSidebar() {
   const chatThreads = useAppStore((s) => s.chatThreads);
   const notifications = useAppStore((s) => s.notifications);
   const unreadChats = chatThreads.reduce((sum, t) => sum + t.unreadCount, 0);
-  const unreadNotifications = notifications.filter((n) => !n.readAt).length;
+  const unreadNotifications = notifications.filter((n) => !n.readAt && isInSection(n, mode)).length;
   const [rating, setRating] = useState<RatingSummary | null>(null);
 
   useEffect(() => {

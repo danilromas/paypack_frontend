@@ -33,26 +33,39 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     }
 
     const updated = await db.transaction(async (tx) => {
+      const current = (await tx.select({ requiresShipping: deals.requiresShipping }).from(deals).where(eq(deals.id, id)).limit(1))[0]
+      // Without shipping there is no parcel: the seller marks the item handed over / the service done.
+      const handover = current ? !current.requiresShipping : false
+      const now = new Date()
       const rows = await tx
         .update(deals)
-        .set({ status: "shipped", carrier, trackingNumber, shippedAt: new Date(), updatedAt: new Date() })
+        .set({
+          status: "shipped",
+          carrier: handover ? null : carrier,
+          trackingNumber: handover ? null : trackingNumber,
+          shippedAt: now,
+          ...(handover ? { deliveredAt: now } : {}),
+          updatedAt: now,
+        })
         .where(and(eq(deals.id, id), eq(deals.status, "escrow")))
         .returning()
       const deal = rows[0]
       if (!deal) return null
 
-      const tracking = [carrier, trackingNumber].filter(Boolean).join(" ")
+      const tracking = handover ? "" : [carrier, trackingNumber].filter(Boolean).join(" ")
       await logDealEvent(tx, {
         dealId: deal.id,
         actorUserId: user.id,
-        type: "shipped",
-        message: tracking ? `Shipped — ${tracking}` : "Shipped",
+        type: handover ? "delivered" : "shipped",
+        message: handover ? "Seller marked it handed over / done" : tracking ? `Shipped — ${tracking}` : "Shipped",
       })
 
       await notifyOtherParticipants(tx, deal.id, user.id, {
         type: "deal",
-        title: `"${deal.title}" has shipped`,
-        description: `${tracking ? `Tracking: ${tracking}. ` : ""}Confirm receipt once it arrives — you have ${BUYER_PROTECTION_DAYS} days to confirm or open a dispute.`,
+        title: handover ? `"${deal.title}" was handed over` : `"${deal.title}" has shipped`,
+        description: handover
+          ? `Check it and confirm to release the payment — you have ${BUYER_PROTECTION_DAYS} days to confirm or open a dispute.`
+          : `${tracking ? `Tracking: ${tracking}. ` : ""}Confirm receipt once it arrives — you have ${BUYER_PROTECTION_DAYS} days to confirm or open a dispute.`,
         relatedHref: "/dashboard/deals/",
       })
 

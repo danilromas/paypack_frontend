@@ -32,12 +32,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       expectedAmount?: unknown
       delivery?: unknown
     }
-    // The seller needs to know where to ship, so the buyer gives the address as they pay.
     const delivery = parseDeliveryAddress(body.delivery)
-    const deliveryError = validateDeliveryAddress(delivery)
-    if (deliveryError || !delivery) {
-      return NextResponse.json({ error: deliveryError ?? "Add a delivery address" }, { status: 400 })
-    }
     const expectedAmount =
       typeof body.expectedAmount === "number" && Number.isFinite(body.expectedAmount) ? body.expectedAmount : null
     const paymentMethod = PAYMENT_METHODS.find((m) => m.value === body.paymentMethod)?.value ?? null
@@ -60,6 +55,16 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
         { status: 409 },
       )
     }
+
+    // The seller needs to know where to ship, so the buyer gives the address as they pay —
+    // unless nothing is shipped (a service or an in-person handover).
+    if (deal.requiresShipping) {
+      const deliveryError = validateDeliveryAddress(delivery)
+      if (deliveryError || !delivery) {
+        return NextResponse.json({ error: deliveryError ?? "Add a delivery address" }, { status: 400 })
+      }
+    }
+    const shipTo = deal.requiresShipping ? delivery : null
 
     const otherParticipantId = await getOtherParticipantUserId(id, user.id)
     if (!otherParticipantId) {
@@ -90,13 +95,17 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
           status: "escrow",
           paidAt: new Date(),
           updatedAt: new Date(),
-          deliveryName: delivery.name,
-          deliveryPhone: delivery.phone || null,
-          deliveryStreet: delivery.street,
-          deliveryCity: delivery.city,
-          deliveryPostcode: delivery.postcode,
-          deliveryCountry: delivery.country,
-          deliveryNote: delivery.note || null,
+          ...(shipTo
+            ? {
+                deliveryName: shipTo.name,
+                deliveryPhone: shipTo.phone || null,
+                deliveryStreet: shipTo.street,
+                deliveryCity: shipTo.city,
+                deliveryPostcode: shipTo.postcode,
+                deliveryCountry: shipTo.country,
+                deliveryNote: shipTo.note || null,
+              }
+            : {}),
           ...(paymentMethod ? { paymentMethod, paymentCryptoCoin } : {}),
         })
         .where(
@@ -131,7 +140,9 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       await notifyOtherParticipants(tx, dealRow.id, user.id, {
         type: "deal",
         title: `"${dealRow.title}" is now in escrow`,
-        description: `The buyer paid — ship to ${delivery.city}, ${delivery.country}.`,
+        description: shipTo
+          ? `The buyer paid — ship to ${shipTo.city}, ${shipTo.country}.`
+          : "The buyer paid — hand it over or deliver the service, then mark it done.",
         relatedHref: "/dashboard/deals",
       })
 
