@@ -56,7 +56,8 @@ export function DashboardHeader() {
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => {})
-    router.push("/")
+    // Full load: drops the signed-in client state (deals, wallet, chats) and the router cache.
+    window.location.assign("/")
   }
 
   function openNotification(id: string, href: string | null) {
@@ -119,7 +120,7 @@ export function DashboardHeader() {
                 { href: "/dashboard/wallet", label: "Wallet" },
                 { href: "/dashboard/profile", label: "Profile" },
                 { href: "/dashboard/settings", label: "Settings" },
-                { href: "/admin", label: "Admin" },
+                ...(user?.role === "admin" ? [{ href: "/admin", label: "Admin" }] : []),
               ].map((item) => (
                 <SheetClose key={item.href} asChild>
                   <Link

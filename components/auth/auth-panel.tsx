@@ -1,10 +1,10 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useForm, type UseFormRegisterReturn } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
-import { useRouter, useSearchParams } from "next/navigation"
+import { useSearchParams } from "next/navigation"
 import { Shield, Mail, Lock, User, Eye, EyeOff } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -40,19 +40,23 @@ async function postJson(url: string, body: unknown) {
 export function AuthPanel({
   defaultTab = "login",
   onSuccess,
+  redirectIfSignedIn = false,
   className,
 }: {
   defaultTab?: AuthTab
   onSuccess?: () => void
+  /** On the standalone /auth page: someone who is already signed in goes straight on to the app. */
+  redirectIfSignedIn?: boolean
   className?: string
 }) {
-  const router = useRouter()
   const searchParams = useSearchParams()
   const setUser = useAppStore((s) => s.setUser)
   const [tab, setTab] = useState<AuthTab>(defaultTab)
   const [forgotMode, setForgotMode] = useState(false)
   const [forgotSent, setForgotSent] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
+  // Stays true from a successful sign-in until the next page loads, so the button can't look idle.
+  const [redirecting, setRedirecting] = useState(false)
 
   const copy = useMemo(() => {
     if (tab === "signup") {
@@ -80,13 +84,32 @@ export function AuthPanel({
   const forgotForm = useForm<ForgotValues>({ resolver: zodResolver(forgotPasswordSchema) })
 
   function goToApp() {
+    setRedirecting(true)
     onSuccess?.()
     // Everyone lands on the dashboard home. The exceptions are flows that only make sense where they
     // started: a deal invite link and the embedded checkout widget.
     const redirect = searchParams.get("redirect") ?? ""
     const keepsPlace = ["/dashboard/deals/join/", "/checkout"].some((p) => redirect.startsWith(p))
-    router.push(keepsPlace ? redirect : "/dashboard")
+    // A full page load, not router.push: while signed out, Next prefetches /dashboard links and caches
+    // the proxy's redirect to /auth, so a client-side push after signing in replays that redirect and
+    // leaves the user on the login form. A full load also drops the signed-out client state.
+    window.location.assign(keepsPlace ? redirect : "/dashboard/")
   }
+
+  useEffect(() => {
+    if (!redirectIfSignedIn) return
+    let cancelled = false
+    // /api/auth/me is the authoritative check (it also rejects stale or suspended sessions), so a
+    // cookie the dashboard would refuse never bounces the user away from this form.
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((res) => {
+        if (res.ok && !cancelled) goToApp()
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [redirectIfSignedIn])
 
   async function onLogin(values: LoginValues) {
     setServerError(null)
@@ -224,10 +247,10 @@ export function AuthPanel({
 
             <button
               type="submit"
-              disabled={loginForm.formState.isSubmitting}
+              disabled={loginForm.formState.isSubmitting || redirecting}
               className="w-full rounded-xl bg-primary py-3 text-sm font-semibold text-primary-foreground transition-all hover:opacity-90 disabled:opacity-50"
             >
-              {loginForm.formState.isSubmitting ? "Please wait..." : copy.submit}
+              {loginForm.formState.isSubmitting || redirecting ? "Please wait..." : copy.submit}
             </button>
 
             <div className="flex items-center justify-between text-xs">
@@ -287,10 +310,10 @@ export function AuthPanel({
 
             <button
               type="submit"
-              disabled={signupForm.formState.isSubmitting}
+              disabled={signupForm.formState.isSubmitting || redirecting}
               className="w-full rounded-xl bg-primary py-3 text-sm font-semibold text-primary-foreground transition-all hover:opacity-90 disabled:opacity-50"
             >
-              {signupForm.formState.isSubmitting ? "Please wait..." : copy.submit}
+              {signupForm.formState.isSubmitting || redirecting ? "Please wait..." : copy.submit}
             </button>
           </form>
         </TabsContent>

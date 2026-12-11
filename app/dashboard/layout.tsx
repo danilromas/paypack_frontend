@@ -102,8 +102,17 @@ export default function DashboardLayout({
   const refreshNotifications = useAppStore((s) => s.refreshNotifications)
 
   useEffect(() => {
-    fetch("/api/auth/me")
-      .then((res) => (res.ok ? res.json() : null))
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((res) => {
+        // The proxy only checks the cookie's signature. A session revoked since (password change,
+        // suspension) gets this far, and every API call would fail: send the user to sign in again.
+        if (res.status === 401) {
+          const here = window.location.pathname + window.location.search
+          window.location.assign(`/auth/?redirect=${encodeURIComponent(here)}`)
+          return null
+        }
+        return res.ok ? res.json() : null
+      })
       .then((user) => setUser(user))
       .catch(() => setUser(null))
     refreshWallet().catch(() => {})

@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useEffect, useState } from "react"
-import { Dialog, DialogContent } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { AuthPanel } from "@/components/auth/auth-panel"
 import Image from "next/image"
 import { Menu } from "lucide-react"
@@ -186,6 +186,8 @@ export function LandingHeader() {
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[90vh] w-[calc(100vw-2rem)] max-w-md overflow-y-auto rounded-3xl p-4 sm:p-6">
+          <DialogTitle className="sr-only">Log in or sign up</DialogTitle>
+          <DialogDescription className="sr-only">Sign in to your PayPack.uno account or create one.</DialogDescription>
           <AuthPanel defaultTab={defaultTab} onSuccess={() => setOpen(false)} />
         </DialogContent>
       </Dialog>

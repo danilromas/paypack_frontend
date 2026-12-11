@@ -1,6 +1,28 @@
 import type { Deal, DealStatus } from "@/types"
 import { containsCyrillic, LATIN_ONLY_MESSAGE } from "@/lib/text-validation"
 
+/** What the buyer pays into escrow: price plus shipping, rounded to cents (plain float addition isn't). */
+export function dealTotal(deal: { price: number; shippingPrice: number }): number {
+  return Math.round((deal.price + deal.shippingPrice) * 100) / 100
+}
+
+/**
+ * Who's on the other side, for display. Until someone joins, `counterparty` holds the placeholder
+ * "Awaiting counterparty" — show "the buyer" / "the seller" instead of that as if it were a name.
+ */
+export function counterpartyDisplayName(
+  deal: Pick<Deal, "counterpartyName" | "counterparty" | "counterpartyJoined" | "myRole">,
+): string {
+  if (deal.counterpartyName) return deal.counterpartyName
+  if (deal.counterpartyJoined) return deal.counterparty
+  return deal.myRole === "seller" ? "the buyer" : "the seller"
+}
+
+/** The deal total as shown everywhere: always two decimals, e.g. "28.23". */
+export function formatDealTotal(deal: { price: number; shippingPrice: number }): string {
+  return dealTotal(deal).toFixed(2)
+}
+
 export const DEAL_STATUS_VALUES: DealStatus[] = [
   "pending",
   "escrow",

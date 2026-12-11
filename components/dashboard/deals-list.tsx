@@ -15,7 +15,7 @@ import {
 import { useAppStore } from "@/store/app-store";
 import { cn, formatDealRelativeTime } from "@/lib/utils";
 import type { Deal, DealStatus } from "@/types";
-import { nextStepFor } from "@/lib/deals";
+import { counterpartyDisplayName, formatDealTotal, nextStepFor } from "@/lib/deals";
 
 function getStatusConfig(status: DealStatus) {
   switch (status) {
@@ -197,7 +197,10 @@ export function DealsList({
                   <div className="min-w-0 flex-1">
                     <h4 className="truncate font-semibold text-card-foreground">{deal.title}</h4>
                     <p className="truncate text-sm text-muted-foreground">
-                      You're the {deal.myRole} · {deal.counterpartyName ?? deal.counterparty}
+                      You're the {deal.myRole} ·{" "}
+                      {deal.counterpartyName || deal.counterpartyJoined
+                        ? counterpartyDisplayName(deal)
+                        : `waiting for ${counterpartyDisplayName(deal)}`}
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
                       {getEventLabel(deal)} {formatDealRelativeTime(deal.status === "pending" ? deal.createdAt : deal.updatedAt)} · #
@@ -218,7 +221,7 @@ export function DealsList({
                 </div>
                 <div className="flex shrink-0 items-center justify-between gap-3 sm:justify-end">
                   <span className="text-sm font-semibold text-foreground">
-                    {deal.price + deal.shippingPrice} {deal.currency}
+                    {formatDealTotal(deal)} {deal.currency}
                   </span>
                   <span
                     className={cn(

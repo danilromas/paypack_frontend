@@ -217,6 +217,8 @@ export interface DealInvitePreview {
   id: string
   title: string
   price: string | number
+  shippingPrice: string | number
+  requiresShipping: boolean
   currency: string
   role: DealRole
   status: string
@@ -234,6 +236,8 @@ export async function getDealPreviewForInvite(dealId: string): Promise<DealInvit
       id: deals.id,
       title: deals.title,
       price: deals.price,
+      shippingPrice: deals.shippingPrice,
+      requiresShipping: deals.requiresShipping,
       currency: deals.currency,
       role: deals.role,
       status: deals.status,

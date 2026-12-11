@@ -57,8 +57,9 @@ function DealsPageContent() {
             {dealsError}
           </div>
         )}
-        <div className="mt-6 grid grid-cols-1 gap-6 lg:mt-8 lg:grid-cols-3">
-          <div className="lg:col-span-2">
+        {/* 3:2 rather than 2:1 — at 1024–1280px a third of the width is too narrow for the deal panel. */}
+        <div className="mt-6 grid grid-cols-1 gap-6 lg:mt-8 lg:grid-cols-5 2xl:grid-cols-3">
+          <div className="lg:col-span-3 2xl:col-span-2">
             <DealsList
               activeFilter={activeFilter}
               searchQuery={searchQuery}
@@ -68,7 +69,7 @@ function DealsPageContent() {
             />
           </div>
           {!isBelowLg && (
-            <div className="lg:col-span-1">
+            <div className="lg:col-span-2 2xl:col-span-1">
               <DealDetail />
             </div>
           )}

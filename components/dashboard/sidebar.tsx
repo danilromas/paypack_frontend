@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import {
@@ -45,7 +45,6 @@ const lowerNavItems = [
 
 export function DashboardSidebar() {
   const pathname = usePathname();
-  const router = useRouter();
   const user = useAppStore((s) => s.user);
   const storedMode = useAppStore((s) => s.mode);
   const mode = sectionForPath(pathname) ?? storedMode;
@@ -94,8 +93,9 @@ export function DashboardSidebar() {
   ];
 
   async function handleLogout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/");
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    // Full load: drops the signed-in client state (deals, wallet, chats) and the router cache.
+    window.location.assign("/");
   }
 
   return (
@@ -204,7 +204,9 @@ export function DashboardSidebar() {
       </nav>
 
       <div className="space-y-1 border-t border-sidebar-border px-4 py-3">
-        {lowerNavItems.map((item) => {
+        {lowerNavItems
+          .filter((item) => item.href !== "/admin" || user?.role === "admin")
+          .map((item) => {
           const isActive = isNavItemActive(item.href, pathname);
           return (
             <Link

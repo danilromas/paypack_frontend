@@ -113,6 +113,11 @@ export default function SupportPage() {
   const [replyError, setReplyError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
 
+  // Deep link from a disputed deal: /dashboard/support/?tab=disputes opens "My Disputes".
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("tab") === "disputes") setActiveTab("tickets")
+  }, [])
+
   const loadDisputes = async () => {
     setLoading(true)
     setError(null)
@@ -314,8 +319,8 @@ export default function SupportPage() {
           {selected && (
             <>
               <DialogHeader>
-                <DialogTitle className="flex items-center justify-between gap-2 text-base">
-                  <span>{selected.dealTitle}</span>
+                <DialogTitle className="flex items-center justify-between gap-2 pr-6 text-base">
+                  <span className="min-w-0">{selected.dealTitle}</span>
                   <Badge variant="secondary" className="shrink-0 text-[10px]">
                     {selected.amount.toFixed(2)} {selected.currency}
                   </Badge>

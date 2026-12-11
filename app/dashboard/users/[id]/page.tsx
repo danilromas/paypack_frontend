@@ -104,7 +104,7 @@ export default function PublicProfilePage() {
                   <p className="font-medium text-foreground">{profile.name}</p>
                   <p className="text-xs text-muted-foreground">
                     Member since{" "}
-                    {new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
+                    {new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" }).format(
                       new Date(profile.memberSince),
                     )}
                   </p>
