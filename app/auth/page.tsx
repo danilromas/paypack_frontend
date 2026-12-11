@@ -19,7 +19,7 @@ export default function AuthPage() {
       <main className="mx-auto grid max-w-7xl place-items-center px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
         <div className="w-full max-w-md rounded-3xl border border-border bg-card p-4 shadow-sm sm:p-6">
           <Suspense fallback={null}>
-            <AuthPanel />
+            <AuthPanel redirectIfSignedIn />
           </Suspense>
         </div>
       </main>
