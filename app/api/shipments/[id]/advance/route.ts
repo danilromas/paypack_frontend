@@ -14,10 +14,20 @@ import { SendcloudError } from "@/lib/sendcloud"
 const NEXT_STATUS: Record<string, string | undefined> = {
   pending: "in-transit",
   "in-transit": "arrived",
+  // Waiting at a pickup point: the next step is that the receiver collected it.
+  "ready-for-pickup": "arrived",
+}
+
+/** Human wording for notifications — the raw status slugs ("in-transit") aren't for people. */
+const STATUS_PHRASE: Record<string, string> = {
+  "in-transit": "in transit",
+  "ready-for-pickup": "ready for pickup",
+  arrived: "delivered",
 }
 
 /**
- * Moves a shipment one step forward in its tracking timeline — pending → in-transit → arrived.
+ * Moves a shipment one step forward in its tracking timeline — pending → in-transit → arrived
+ * (or ready-for-pickup → arrived once the receiver collects it).
  * Real carrier shipments can't be advanced by hand; for those this re-syncs status from the broker.
  */
 export async function POST(_req: Request, context: { params: Promise<{ id: string }> }) {
@@ -63,7 +73,7 @@ export async function POST(_req: Request, context: { params: Promise<{ id: strin
       await notifyUser(tx, {
         userId: user.id,
         type: "shipment",
-        title: `Shipment ${shipment.trackingNumber} is now ${nextStatus}`,
+        title: `Shipment ${shipment.trackingNumber} is now ${STATUS_PHRASE[nextStatus] ?? nextStatus}`,
         description: `${shipment.senderLocation} → ${shipment.receiverLocation}`,
         relatedHref: "/dashboard/shipments/",
       })

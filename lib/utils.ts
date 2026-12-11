@@ -16,7 +16,8 @@ export function formatDealRelativeTime(isoOrText: string) {
 export function formatDealDateTime(isoOrText: string) {
   const d = new Date(isoOrText)
   if (Number.isNaN(d.getTime())) return isoOrText
-  return new Intl.DateTimeFormat(undefined, {
+  // Fixed English locale: the UI is English, so dates shouldn't follow the browser's language.
+  return new Intl.DateTimeFormat("en-GB", {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(d)

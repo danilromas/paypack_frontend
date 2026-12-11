@@ -16,7 +16,7 @@ test("buyer pays through the embeddable widget on a partner page", async ({ page
   await button.click()
   const popup = await popupPromise
   await expect(popup.getByText("QA Seller")).toBeVisible()
-  await expect(popup.getByText("684.50 EUR")).toBeVisible() // 650 + 15 shipping + 3% fee
+  await expect(popup.getByText("665.00 EUR")).toBeVisible() // 650 + 15 shipping, no platform fee
   await popup.getByRole("button", { name: "Create secure deal" }).click()
   await expect(popup.getByRole("heading", { name: "Deal created" })).toBeVisible()
 

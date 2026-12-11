@@ -24,6 +24,7 @@ import {
 } from "@/lib/marketplace";
 import { SERVICE_TIERS, estimateShippingCost } from "@/lib/shipping-rates";
 import { containsCyrillic, LATIN_ONLY_MESSAGE } from "@/lib/text-validation";
+import { MAX_ATTACHMENT_BYTES } from "@/lib/deals";
 import { scrapeListingViaExtension } from "@/lib/extension-bridge";
 
 const SHIPPING_ESTIMATE_TIER = SERVICE_TIERS.find((t) => t.id === "standard") ?? SERVICE_TIERS[0];
@@ -66,6 +67,9 @@ export function NewDealModal({
   const [productLink, setProductLink] = useState("")
   const [uploadedFile, setUploadedFile] = useState<File | null>(null)
   const [description, setDescription] = useState("")
+  const [fileError, setFileError] = useState<string | null>(null)
+  // Set when the deal was created but the document picked in the link step could not be attached.
+  const [attachNotice, setAttachNotice] = useState<string | null>(null)
   const [itemTitle, setItemTitle] = useState("")
   const [itemDetailDesc, setItemDetailDesc] = useState("")
   const [itemImageUrl, setItemImageUrl] = useState("")
@@ -273,7 +277,6 @@ export function NewDealModal({
     const parts = [
       itemDetailDesc.trim(),
       description.trim(),
-      uploadedFile ? `File: ${uploadedFile.name}` : "",
     ].filter(Boolean)
     const trimmedLink = productLink.trim()
     const payload = {
@@ -309,6 +312,23 @@ export function NewDealModal({
       }
       addDeal(data)
       setCreatedDealId(data.id)
+      setAttachNotice(null)
+      // The document picked in the link step goes into the deal's Documents, like any later upload.
+      if (uploadedFile) {
+        try {
+          const form = new FormData()
+          form.append("file", uploadedFile)
+          const up = await fetch(`/api/deals/${data.id}/attachments/`, { method: "POST", body: form })
+          if (!up.ok) {
+            const err = (await up.json().catch(() => null)) as { error?: string } | null
+            throw new Error(err?.error ?? "Upload failed")
+          }
+        } catch (e) {
+          setAttachNotice(
+            `The deal was created, but ${uploadedFile.name} couldn't be attached (${e instanceof Error ? e.message : "upload failed"}). Add it from the deal's Documents.`,
+          )
+        }
+      }
       setSuccessOpen(true)
     } catch (e) {
       setSubmitError(e instanceof Error ? e.message : "Failed to create deal")
@@ -542,26 +562,36 @@ export function NewDealModal({
                   <input
                     type="file"
                     className="hidden"
-                        accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+                        accept=".pdf,application/pdf"
                         onChange={(e) => {
                           const file = e.target.files?.[0]
-                          if (file) {
-                            setUploadedFile(file)
-                            setDescription("")
+                          e.target.value = ""
+                          if (!file) return
+                          if (file.type && file.type !== "application/pdf") {
+                            setFileError("Only PDF files can be attached")
+                            return
                           }
+                          if (file.size > MAX_ATTACHMENT_BYTES) {
+                            setFileError(`The PDF is too large — up to ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB`)
+                            return
+                          }
+                          setFileError(null)
+                          setUploadedFile(file)
+                          setDescription("")
                         }}
                   />
                   <svg className="mb-2 h-7 w-7 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
                   </svg>
                   <p className="text-sm font-medium text-foreground">Click or drag file</p>
-                  <p className="mt-1 text-xs text-muted-foreground">PDF, JPG, up to 10 MB</p>
+                  <p className="mt-1 text-xs text-muted-foreground">PDF, up to {MAX_ATTACHMENT_BYTES / 1024 / 1024} MB — added to the deal&apos;s documents</p>
                   {uploadedFile && (
                     <p className="mt-2 text-xs text-primary truncate max-w-[260px]">
                       {uploadedFile.name}
                     </p>
                   )}
                 </label>
+                {fileError && <p className="mt-1 text-xs text-destructive">{fileError}</p>}
               </div>
 
               {!uploadedFile && (
@@ -771,7 +801,8 @@ export function NewDealModal({
             </div>
 
             <div className="flex items-center justify-end gap-3 pt-2">
-              {!detailsValid && (
+              {/* Only once something is typed: an empty form isn't an error yet. */}
+              {!detailsValid && (hasCyrillic || itemTitle.trim().length > 0 || price > 0) && (
                 <p className="text-xs text-destructive">
                   {hasCyrillic ? LATIN_ONLY_MESSAGE : "Title and a price greater than 0 are required."}
                 </p>
@@ -892,6 +923,9 @@ export function NewDealModal({
                   <h2 className="text-2xl font-bold text-foreground">Deal Created!</h2>
                 </div>
                 <p className="mt-2 text-sm text-muted-foreground">{successSubtext}</p>
+                {attachNotice && (
+                  <p className="mt-2 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">{attachNotice}</p>
+                )}
 
                 {counterpartyJoinedLive && (
                   <div className="pp-animate-slide-in mt-3 flex items-center justify-center gap-2 rounded-xl bg-success/10 px-4 py-2 text-sm font-medium text-success">

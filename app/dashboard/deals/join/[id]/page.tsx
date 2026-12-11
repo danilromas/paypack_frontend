@@ -6,11 +6,14 @@ import { Loader2, Handshake, AlertTriangle } from "lucide-react"
 import { DashboardHeader } from "@/components/dashboard/header"
 import { useAppStore } from "@/store/app-store"
 import type { Deal } from "@/types"
+import { formatDealTotal } from "@/lib/deals"
 
 interface InvitePreview {
   id: string
   title: string
   price: string | number
+  shippingPrice: string | number
+  requiresShipping: boolean
   currency: string
   role: "buyer" | "seller"
   status: string
@@ -108,7 +111,22 @@ export default function JoinDealPage() {
                   <div className="mt-2 flex justify-between text-sm">
                     <span className="text-muted-foreground">Price</span>
                     <span className="font-medium text-foreground">
-                      {preview.price} {preview.currency}
+                      {Number(preview.price).toFixed(2)} {preview.currency}
+                    </span>
+                  </div>
+                  <div className="mt-2 flex justify-between text-sm">
+                    <span className="text-muted-foreground">Delivery</span>
+                    <span className="font-medium text-foreground">
+                      {preview.requiresShipping
+                        ? `Shipping ${Number(preview.shippingPrice).toFixed(2)} ${preview.currency}`
+                        : "No shipping — service or handover"}
+                    </span>
+                  </div>
+                  <div className="mt-2 flex justify-between border-t border-border pt-2 text-sm">
+                    <span className="text-muted-foreground">Total into escrow</span>
+                    <span className="font-semibold text-foreground">
+                      {formatDealTotal({ price: Number(preview.price), shippingPrice: Number(preview.shippingPrice) })}{" "}
+                      {preview.currency}
                     </span>
                   </div>
                 </div>

@@ -25,7 +25,7 @@ import {
   type PaymentMethod,
   type CryptoCoin,
 } from "@/lib/payments"
-import { DEAL_CARRIERS, releaseAvailableAt, validateDeliveryAddress, type DeliveryAddress } from "@/lib/deals"
+import { DEAL_CARRIERS, counterpartyDisplayName, dealTotal, releaseAvailableAt, validateDeliveryAddress, type DeliveryAddress } from "@/lib/deals"
 import { writeShipmentDraft, readShipmentDraft } from "@/components/dashboard/shipment-draft"
 import {
   DealDocuments,
@@ -88,7 +88,7 @@ function buildConfetti(count = 14): ConfettiPiece[] {
 
 export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {}) {
   const router = useRouter()
-  const { selectedDealId, deals, updateDeal, refreshWallet, chatThreads, wallet } = useAppStore()
+  const { selectedDealId, deals, updateDeal, refreshWallet, chatThreads, chatThreadsLoaded, wallet } = useAppStore()
   const viewerId = useAppStore((s) => s.user?.id ?? null)
   const viewerName = useAppStore((s) => s.user?.name ?? "")
   const deal = deals.find((d) => d.id === selectedDealId) ?? deals[0]
@@ -118,6 +118,8 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("card")
   const [cryptoCoin, setCryptoCoin] = useState<CryptoCoin>("BTC")
   const [counterpartyRating, setCounterpartyRating] = useState<{ average: number | null; count: number } | null>(null)
+  // Bumped after the user rates the other side, so their stars update without a reload.
+  const [ratingVersion, setRatingVersion] = useState(0)
 
   const counterpartyUserId = deal?.counterpartyUserId
   useEffect(() => {
@@ -133,7 +135,7 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
     return () => {
       cancelled = true
     }
-  }, [counterpartyUserId])
+  }, [counterpartyUserId, ratingVersion])
 
   const thread = deal ? chatThreads.find((t) => t.dealId === deal.id) ?? null : null
   const inviteUrl = useMemo(() => {
@@ -190,7 +192,7 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
     }
     const ok = await runAction("accept", {
       // The server refuses to charge if the deal's amount no longer matches what the buyer saw here.
-      expectedAmount: Math.round((deal.price + deal.shippingPrice) * 100) / 100,
+      expectedAmount: dealTotal(deal),
       paymentMethod,
       paymentCryptoCoin: paymentMethod === "crypto" ? cryptoCoin : undefined,
       delivery: deal.requiresShipping ? trimmed : undefined,
@@ -349,6 +351,7 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
         return
       }
       updateDeal(data.deal)
+      setRatingVersion((v) => v + 1)
       setRatingScore(0)
       setRatingComment("")
     } finally {
@@ -376,18 +379,19 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
   const stepDates = deal.requiresShipping
     ? [deal.createdAt, deal.paidAt, deal.shippedAt, deal.deliveredAt, deal.completedAt]
     : [deal.createdAt, deal.paidAt, deal.shippedAt, deal.completedAt]
-  const total = Math.round((deal.price + deal.shippingPrice) * 100) / 100
+  const total = dealTotal(deal)
+  const totalLabel = total.toFixed(2)
   const available = wallet?.available ?? null
   const shortfall = available !== null ? Math.max(0, Math.ceil((total - available) * 100) / 100) : 0
   const releaseAt = releaseAvailableAt(deal.shippedAt)
   const canRelease = deal.status === "shipped" && deal.myRole === "seller" && releaseAt !== null && releaseAt.getTime() <= Date.now()
-  const counterpartyLabel = deal.counterpartyName ?? deal.counterparty
+  const counterpartyLabel = counterpartyDisplayName(deal)
 
   // One clear primary action at a time — whoever's turn it is to move the deal forward.
   let primaryAction: { label: string; action: DealAction; hint: string } | null = null
   if (deal.status === "pending" && deal.myRole === "buyer" && deal.counterpartyJoined) {
     primaryAction = {
-      label: `Accept & Pay ${deal.price + deal.shippingPrice} ${deal.currency} into Escrow`,
+      label: `Accept & Pay ${totalLabel} ${deal.currency} into Escrow`,
       action: "accept",
       hint: "Choose how you pay — funds are held in escrow until you confirm receipt.",
     }
@@ -407,7 +411,7 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
     }
   } else if (canRelease) {
     primaryAction = {
-      label: `Release ${total} ${deal.currency} to my wallet`,
+      label: `Release ${totalLabel} ${deal.currency} to my wallet`,
       action: "release",
       hint: "Buyer protection has ended without a confirmation or dispute.",
     }
@@ -417,9 +421,9 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
     deal.status === "pending" && deal.myRole === "seller"
       ? deal.counterpartyJoined
         ? "Waiting for the buyer to accept and pay."
-        : `Waiting for ${counterpartyLabel} to join PayPack.`
+        : `Waiting for ${counterpartyLabel} to join the deal.`
       : deal.status === "pending" && deal.myRole === "buyer" && !deal.counterpartyJoined
-        ? `Waiting for ${counterpartyLabel} to join PayPack before you can pay into escrow.`
+        ? `Waiting for ${counterpartyLabel} to join the deal before you can pay into escrow.`
         : deal.status === "escrow" && deal.myRole === "buyer"
         ? deal.requiresShipping
           ? "Waiting for the seller to ship."
@@ -429,7 +433,7 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
             ? "Waiting for the buyer to confirm receipt."
             : "Waiting for the buyer to confirm it's done."
           : deal.status === "disputed"
-            ? "A dispute is open — PayPack support is reviewing it. Follow it in Support."
+            ? "A dispute is open — PayPack support is reviewing it."
             : deal.status === "completed"
               ? "Deal completed — the payment was released to the seller."
               : deal.status === "cancelled"
@@ -533,7 +537,7 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
                 <div
                   className={cn(
                     "relative z-10 h-4 w-4 rounded-full border-4",
-                    i < activeStep
+                    i < activeStep || deal.status === "completed"
                       ? "border-success/30 bg-success"
                       : i === activeStep
                         ? "border-warning/30 bg-warning"
@@ -633,6 +637,9 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
               ) : null}
             </Button>
           </div>
+        ) : !chatThreadsLoaded ? (
+          // Same footprint as the chat card, so the buttons below don't jump when chats arrive.
+          <div className="mb-6 h-[74px] animate-pulse rounded-2xl border border-border bg-card/60" aria-hidden />
         ) : null}
 
         {/* Primary action — one clear next step, or a status message when it's the other side's turn */}
@@ -713,7 +720,7 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
                 <DialogHeader className="space-y-1">
                   <DialogTitle className="text-base">Pay into escrow</DialogTitle>
                   <DialogDescription className="text-xs">
-                    {deal.price + deal.shippingPrice} {deal.currency} is held safely until you confirm{" "}
+                    {totalLabel} {deal.currency} is held safely until you confirm{" "}
                     {deal.requiresShipping ? "the item arrived" : "it's handed over or done"}.
                   </DialogDescription>
                 </DialogHeader>
@@ -788,7 +795,8 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
                     </button>
                   ) : null}
                   <p className="mt-2 text-[11px] text-muted-foreground">
-                    No card is charged yet: the amount is held from your PayPack wallet until you confirm the item arrived.
+                    No card is charged yet: the amount is held from your PayPack wallet until you confirm{" "}
+                    {deal.requiresShipping ? "the item arrived" : "it's handed over or done"}.
                   </p>
                 </div>
                 {actionError ? <p className="text-xs text-destructive">{actionError}</p> : null}
@@ -797,7 +805,7 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
                   disabled={acting !== null || shortfall > 0}
                   onClick={handleConfirmPay}
                 >
-                  {acting === "accept" ? <Loader2 className="h-4 w-4 animate-spin" /> : `Pay ${total} ${deal.currency} into escrow`}
+                  {acting === "accept" ? <Loader2 className="h-4 w-4 animate-spin" /> : `Pay ${totalLabel} ${deal.currency} into escrow`}
                 </Button>
               </DialogContent>
             </Dialog>
@@ -817,6 +825,14 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
         ) : waitingMessage ? (
           <div className="mb-3 rounded-2xl border border-dashed border-border bg-secondary/40 p-4 text-center text-sm text-muted-foreground">
             {waitingMessage}
+            {deal.status === "disputed" ? (
+              <>
+                {" "}
+                <Link href="/dashboard/support/?tab=disputes" className="font-medium text-primary hover:underline">
+                  Follow it in Support
+                </Link>
+              </>
+            ) : null}
           </div>
         ) : null}
         {actionError && !payDialogOpen && !shipDialogOpen ? (
@@ -973,9 +989,9 @@ export function DealDetail({ showHeading = true }: { showHeading?: boolean } = {
             </DialogTrigger>
             <DialogContent className="max-w-lg">
               <DialogHeader className="space-y-1">
-                <DialogTitle className="flex items-center justify-between text-base">
-                  <span>Deal #{deal.id}</span>
-                  <Badge variant="secondary" className="text-[10px]">
+                <DialogTitle className="flex items-center justify-between gap-2 pr-6 text-base">
+                  <span className="min-w-0 break-all">Deal #{deal.id}</span>
+                  <Badge variant="secondary" className="shrink-0 text-[10px]">
                     {deal.currency} escrow
                   </Badge>
                 </DialogTitle>

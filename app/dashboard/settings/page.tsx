@@ -479,7 +479,7 @@ function APITab({ apiKeys, onChange }: { apiKeys: ApiKeyDTO[]; onChange: () => v
               <div>
                 <p className="text-sm font-medium text-foreground">{k.label}</p>
                 <p className="text-[10px] text-muted-foreground">
-                  Created {new Date(k.createdAt).toLocaleDateString()}
+                  Created {new Date(k.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
                 </p>
               </div>
               <span
@@ -630,7 +630,7 @@ function SecurityTab({ security, onChange }: { security: SecuritySettingsDTO; on
       setCurrentPassword("")
       setNewPassword("")
       setConfirmPassword("")
-      setPasswordUpdatedAt(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))
+      setPasswordUpdatedAt(new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }))
     } finally {
       setChangingPassword(false)
     }

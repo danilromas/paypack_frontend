@@ -30,6 +30,8 @@ interface AppState {
   selectedDealId: string | null
   setSelectedDealId: (id: string | null) => void
   chatThreads: ChatThreadSummaryDTO[]
+  /** False until the first /api/chats answer — lets panels reserve space instead of jumping. */
+  chatThreadsLoaded: boolean
   refreshChats: () => Promise<void>
   notifications: NotificationDTO[]
   refreshNotifications: () => Promise<void>
@@ -83,9 +85,14 @@ export const useAppStore = create<AppState>((set) => ({
   selectedDealId: null,
   setSelectedDealId: (id) => set({ selectedDealId: id }),
   chatThreads: [],
+  chatThreadsLoaded: false,
   refreshChats: async () => {
-    const res = await fetch("/api/chats")
-    set({ chatThreads: res.ok ? await res.json() : [] })
+    try {
+      const res = await fetch("/api/chats")
+      set({ chatThreads: res.ok ? await res.json() : [] })
+    } finally {
+      set({ chatThreadsLoaded: true })
+    }
   },
   notifications: [],
   refreshNotifications: async () => {

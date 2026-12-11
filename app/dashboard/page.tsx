@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { useAppStore } from "@/store/app-store";
 import { cn, formatDealRelativeTime } from "@/lib/utils";
 import type { Deal } from "@/types";
-import { nextStepFor } from "@/lib/deals";
+import { formatDealTotal, nextStepFor } from "@/lib/deals";
 
 // Rating a finished deal is nice to have, not a blocker — "Your turn" counts only deals that wait on you.
 function isYourTurn(deal: Deal): boolean {
@@ -184,7 +184,7 @@ export default function DashboardOverviewPage() {
                   </div>
                   <div className="flex shrink-0 items-center gap-3">
                     <span className="text-sm font-medium text-foreground">
-                      {deal.price + deal.shippingPrice} {deal.currency}
+                      {formatDealTotal(deal)} {deal.currency}
                     </span>
                     <span
                       className={cn(
